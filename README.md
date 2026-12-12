@@ -1,107 +1,123 @@
-# ShipYet
+<h1 align="center">
+  <img src="docs/shipyet.webp" width="100%" alt="ShipYet">
+</h1>
 
-[По-русски](README.ru.md) · [Skill](skills/shipyet/SKILL.md) · [MIT](LICENSE)
+<p align="center">
+  <strong>Are we ready to ship yet?</strong><br>
+  Review what changed in Git and decide which version to ship.
+</p>
 
-**Are we ready to ship yet?**
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#rust-cli">Rust CLI</a> ·
+  <a href="#examples">Examples</a> ·
+  <a href="README.ru.md">По-русски</a> ·
+  <a href="LICENSE">MIT</a>
+</p>
 
-Fast, Git-aware release analysis for developers and AI agents. Built in Rust.
+## Quick start
 
-The ShipYet skill helps your agent decide whether to bump a version, keep a prepared release, or skip a release entirely. It reviews each package against its own history and explains the impact on users. The optional CLI collects the Git evidence locally.
-
-## What a review looks like
-
-> **Keep the prepared 1.3.0.** The new public `initials()` function fits a minor release from `v1.2.3`. The code is staged. The version and changelog are still unstaged. Publication has not been verified.
-
-The skill can also prepare version files and release notes when asked. A review alone makes no edits. It grants no permission to commit, push, tag, publish or deploy.
-
-## Install the skill
-
-From your project, install the skill with the [Skills CLI](https://github.com/vercel-labs/skills) and choose your agent.
+Install the skill from your project with the [Skills CLI](https://github.com/vercel-labs/skills). Choose your agent when prompted. The skill needs Git, and the Rust CLI is optional.
 
 ```sh
-npx skills add plohoneploho/shipyet --skill shipyet
+npx skills add plohoneploho/shipyet
 ```
 
-For manual installation, copy the **entire** [skills/shipyet](skills/shipyet/) directory to one destination below. The destination should contain `SKILL.md` directly. Keep any existing local edits before replacing a previous installation. Start a fresh session in your project.
+Open a fresh session and call **`$shipyet`** in Codex or **`/shipyet`** in Claude Code and Cursor.
 
-| Agent | Project directory | Personal directory | Invoke |
-| --- | --- | --- | --- |
-| [Codex](https://developers.openai.com/codex/skills/) | `.agents/skills/shipyet` | `~/.agents/skills/shipyet` | `$shipyet` |
-| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills/shipyet` | `~/.claude/skills/shipyet` | `/shipyet` |
-| [Cursor](https://cursor.com/docs/skills) | `.cursor/skills/shipyet` | `~/.cursor/skills/shipyet` | `/shipyet` |
+> We added a public function. Is the version we prepared enough? Leave the files untouched.
 
-For other clients, follow their [Agent Skills](https://agentskills.io/specification) discovery rules. Avoid duplicate installations in directories the same client scans.
+**Keep `1.3.0`.** The new `initials()` export calls for a minor bump from `1.2.3`. The code is staged, but the version and changelog are still in the working tree. Git alone can’t confirm publication.
 
-Try “Review the changes since the last version. Which packages need a release? Leave files untouched.” Git is enough for the skill. No server, npm package or Rust build is required.
+A review is **read-only**. ShipYet checks each package separately and discounts reverted changes. Ask the agent to update version files or draft release notes when you’re ready. Committing, tagging, pushing, publishing and deploying require separate authorization.
 
-## Use the optional Rust CLI
+### Manual installation
 
-With stable Rust and Git installed, you can install the command directly from this repository.
+Copy the entire [shipyet folder](skills/shipyet/) into the directory for your agent. Preserve any local edits first. For a personal installation, use the same path under your home directory.
+
+| Agent | Project path |
+| --- | --- |
+| [Codex](https://developers.openai.com/codex/skills/) | `.agents/skills/shipyet/` |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills/shipyet/` |
+| [Cursor](https://cursor.com/docs/skills) | `.cursor/skills/shipyet/` |
+
+For example, Codex should find `~/.agents/skills/shipyet/SKILL.md` for personal use. Keep one copy per agent. Other clients can use the same [Agent Skills](https://agentskills.io/specification) folder.
+
+## Rust CLI
+
+The **`shipyet`** command compares the last commit, staged changes and working files. The agent weighs those facts against project rules, code and tests to recommend a version.
+
+Install from GitHub with stable Rust and Git.
 
 ```sh
 cargo install --git https://github.com/plohoneploho/shipyet --locked
 ```
 
-To build from a local checkout, run this in the source directory.
+Run it from the root of the repository under review. Tell your agent where the executable is installed to use it during reviews.
 
 ```sh
-cargo build --release --locked
+shipyet
+shipyet --all
+shipyet --all --json
 ```
 
-Run `target/release/shipyet` (`.exe` on Windows) by its absolute path **from the root of the repository under review**. Tell your agent which executable you installed if you want it to use the shortcut.
-
-```sh
-shipyet              # root manifests
-shipyet --all        # also scan nested packages
-shipyet --all --json # complete paths and machine-readable evidence
-```
+Use `--all` for nested packages and `--json` for full file lists. In the [prepared example](#examples), only the working tree has the new version.
 
 ```text
-Git history + index + working files → Rust CLI → version evidence ┐
-Project policy + implementation + tests ───────────────────────────┴→ agent recommendation
+HEAD 0137e2ce2e
+
+package.json  [Prepared]
+  HEAD 1.2.3   index 1.2.3   working 1.3.0
+  v1.2.3 0137e2ce2e   3 changed file(s)
+    CHANGELOG.md
+    index.mjs
+    package.json
 ```
 
-The CLI runs local Git commands. It compares HEAD, the index and the working tree, including non-ignored untracked files. It reads historical blobs in one Git process and groups file comparisons by baseline. It never writes version files, runs a project build or publishes anything. Use it in trusted checkouts, as normal Git configuration and filters still apply.
+### Read the report
 
-| State | Meaning |
+| JSON state | How to interpret it |
 | --- | --- |
-| `unchanged` | All three version strings agree. Product changes may still need a release. |
-| `prepared` | Working SemVer is higher than HEAD. The index agrees with either side. |
+| `prepared` | Working SemVer is higher than HEAD. The index agrees with either side. Check whether the bump is sufficient. |
+| `unchanged` | All three versions agree. Product changes may still need a release. |
 | `diverged` | The staged version differs from both HEAD and the working copy. Reconcile before editing. |
-| `changed` | Version text changed without a confirmed SemVer increase. |
+| `changed` | The text changed without a confirmed SemVer increase. Check the project's version scheme. |
 | `unknown` | At least one snapshot lacks a readable static version. |
 
-### Reading the evidence
+**Version sources.** ShipYet reads `package.json`, `Cargo.toml` (package or local workspace version), `pyproject.toml` (project or legacy Poetry table) and a single value in `VERSION`. Check dynamic versions and inheritance from a different manifest manually.
 
-- Sources are `package.json`, `Cargo.toml` (package or local workspace version), `pyproject.toml` (project or legacy Poetry table) and a single value in `VERSION`. Dynamic versions and inheritance from a different manifest need manual review.
-- Searches the latest 2,000 first-parent commits. It recognizes root tags such as `v1.2.3` or `1.2.3` and package tags like `@demo/names@1.2.3`. A newer change of the version field takes precedence over an older tag. A SemVer rollback requires a matching earlier tag whose file version agrees.
-- `introduced` marks the first appearance of the source or version at that path. Check for moves and renames. No boundary proves publication. Check `shallow`, `truncated` and `warnings` before drawing conclusions.
-- `files` shows net changes within the manifest directory, including its subdirectories. Review shared code and dependents separately. An empty list means no net file changes. A null value means no baseline was established. Text output previews eight paths per manifest.
-- The CLI expects a checkout with at least one commit, UTF-8 paths and regular manifests up to 8 MiB. In `--all` mode unreadable manifests appear in warnings if other sources are readable. Unresolved version conflicts stop the scan. Use Git directly for other schemes, tag-only releases or deeper history.
+**Baseline.** The CLI searches the latest 2,000 first-parent commits for version changes and matching tags such as `v1.2.3`, `1.2.3` or `@demo/names@1.2.3`. A newer version bump supersedes an older tag. A SemVer rollback requires a matching earlier tag whose file version agrees. The `introduced` boundary marks the first appearance of the source or version at that path. Check for renames. No boundary proves publication.
 
-## Reproduce the examples
+**Changed files.** The CLI reads historical blobs in one Git process and groups comparisons by baseline. The `files` list covers net changes within the manifest directory, including non-ignored untracked files. Text output previews eight paths. In JSON, `[]` means no net changes and `null` means no baseline. Review shared code and dependents separately.
 
-Choose a new directory and run the generator from this repository with Node.js 22+ and Git.
+**Limits.** Check `shallow`, `truncated` and `warnings`. The CLI expects a commit, UTF-8 paths and regular manifests up to 8 MiB. In `--all` mode it reports unreadable manifests as warnings when other sources are readable. Unresolved version conflicts stop the scan. Use Git directly for deeper history and tag-only releases. Use trusted checkouts because local Git settings and filters apply.
+
+## Examples
+
+From this repository, generate three local Git repositories with Node.js 22+ and Git. Choose a new directory. No account or package registry is required.
 
 ```sh
 node examples/fixtures.mjs demo
+cd demo/prepared
+shipyet
 ```
-
-Review each generated repository independently. These fixtures use local Git only. They need no account or registry.
 
 | Repository | Expected decision |
 | --- | --- |
-| `demo/prepared` | Keep `1.3.0`. The new export is staged, the version and notes are unstaged. |
-| `demo/reverted` | Keep `1.2.3`. A feature was added and then completely reverted. |
-| `demo/packages` | Recommend `1.3.0` for names and `2.0.2` for time. One adds an API, the other fixes a conversion. |
+| `demo/prepared` | Keep **1.3.0**. The new export is staged and the version is already prepared. |
+| `demo/reverted` | Stay on **1.2.3**. The feature was fully reverted. |
+| `demo/packages` | Recommend **1.3.0** for names and **2.0.2** for time. One adds an API, the other fixes a conversion. |
 
-Run the automated checks from this source directory.
+## Development
+
+From the source root, build a local binary in `target/release/` and run the checks.
 
 ```sh
+cargo build --release --locked
 cargo fmt --check
 cargo test --locked
 cargo build --locked
 node --test
 ```
 
-The tests verify Git state and CLI output. Evaluate agent recommendations separately against the examples above.
+Run the local `shipyet` binary (`shipyet.exe` on Windows) by its absolute path from the repository under review. Tests verify Git state and CLI output. Evaluate agent recommendations separately against the examples above.

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">ShipYet</title>
+  <defs>
+    <linearGradient id="sky" x2="0.35" y2="1">
+      <stop stop-color="#113852"/>
+      <stop offset="1" stop-color="#06182d"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="126" height="126" rx="29" fill="url(#sky)" stroke="#19465c" stroke-width="2"/>
+  <circle cx="94" cy="35" r="12" fill="#ffad54"/>
+  <path fill="#fff9e9" d="M66 14C44 31 30 49 23 72L59 81Z"/>
+  <path fill="#61ead8" d="M72 24L66 80 99 67Q81 51 72 24Z"/>
+  <path fill="#61ead8" d="M12 78L57 89 116 67 59 112Z"/>
+</svg>
