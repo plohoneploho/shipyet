@@ -27,15 +27,16 @@ A review is **read-only**. ShipYet checks packages independently and discounts r
 With Node.js 22+ and Git, install the Codex skill and native CLI in your home directory.
 
 ```sh
-npx --yes github:plohoneploho/shipyet#v0.2.0
+npx --yes github:plohoneploho/shipyet#v0.3.0
 ```
 
-The installer selects a [release binary](https://github.com/plohoneploho/shipyet/releases/tag/v0.2.0), verifies its SHA-256 checksum and checks the CLI version. It leaves PATH and project instructions alone. Prebuilt targets include Windows x64, macOS x64 and ARM64, and Linux x64 and ARM64 (glibc).
+The installer selects a [release binary](https://github.com/plohoneploho/shipyet/releases/tag/v0.3.0), verifies its SHA-256 checksum and checks the CLI version. It leaves PATH and project instructions alone. Prebuilt targets include Windows x64, macOS x64 and ARM64, and Linux x64 and ARM64 (glibc).
 
 | Append to the command | What it does |
 | --- | --- |
 | `--manual` | Require an explicit **`$shipyet`** call in Codex. Reinstalling keeps this setting. |
 | `--agent claude-code`, `--agent cursor` or `--agent all` | Choose another client or install for all three. |
+| `--hooks remind` or `--hooks review` | Enable [agent hooks](#agent-hooks) for the selected clients. |
 | `--skill-only` | Skip the download and use Git directly if no trusted CLI is installed. |
 | `--binary /absolute/path/to/shipyet` | Use a trusted local build of this version. The installer will execute it to check its version. |
 
@@ -61,21 +62,16 @@ Hooks are optional. Choose a mode per client. Without `--hooks`, setup leaves ho
 | --- | --- |
 | `remind` | Adds a reminder to the first matching tool result per turn. The agent can review before answering. |
 | `review` | Requests one extra read-only pass at the end of an edited turn. This can spend additional tokens. |
-| `off` | Removes ShipYet’s hooks for the selected clients offline. Keeps the skill, CLI and other hooks. |
+| `off` | Removes ShipYet’s hooks for the selected clients without downloading the CLI. Keeps the skill, CLI and other hooks. |
 
-Hooks require the **source build** in this checkout. The `v0.2.0` download predates them. From the repository root, build once and run one of these examples.
-
-```powershell
-cargo build --release --locked
-node scripts/install.mjs --binary "$PWD/target/release/shipyet.exe" --agent codex --hooks remind
-```
+For example, enable reminders in Codex and a separate review in Claude Code.
 
 ```sh
-cargo build --release --locked
-node scripts/install.mjs --binary "$PWD/target/release/shipyet" --agent claude-code --hooks review
+npx --yes github:plohoneploho/shipyet#v0.3.0 --agent codex --hooks remind
+npx --yes github:plohoneploho/shipyet#v0.3.0 --agent claude-code --hooks review
 ```
 
-Repeat with another mode to switch. Use `--agent cursor` or `--agent all` for broader coverage. To disable all three, run `node scripts/install.mjs --agent all --hooks off`. Enabling requires the native CLI and is incompatible with a manual-only Codex skill.
+Repeat with another mode to switch. Use `--agent cursor` or `--agent all` for broader coverage. To disable all three, run `npx --yes github:plohoneploho/shipyet#v0.3.0 --agent all --hooks off`. Enabling requires the native CLI and is incompatible with a manual-only Codex skill.
 
 Setup merges entries into [Codex](https://developers.openai.com/codex/hooks/) `~/.codex/hooks.json`, [Claude Code](https://code.claude.com/docs/en/hooks) `~/.claude/settings.json` or [Cursor](https://cursor.com/docs/agent/hooks) `~/.cursor/hooks.json`. It respects `CODEX_HOME` and `CLAUDE_CONFIG_DIR` unless you supply `--home`. Restart the client. **Review and trust new or changed Codex entries in `/hooks`**. On Windows the generated Codex and Cursor commands use PowerShell.
 
@@ -98,7 +94,7 @@ The skill checks the personal CLI location automatically. To run it yourself, st
 For a standalone `shipyet` command, add the directory to your PATH or build from source with stable Rust.
 
 ```sh
-cargo install --git https://github.com/plohoneploho/shipyet --tag v0.2.0 --locked
+cargo install --git https://github.com/plohoneploho/shipyet --tag v0.3.0 --locked
 ```
 
 Use `--all` for nested packages and `--json` for full file lists. In the [prepared example](#examples), only the working tree has the new version.
@@ -121,7 +117,7 @@ Start with `--json --summary`. It returns one compact object with `schema_versio
 
 - **Working state** — `change_counts` counts paths across the checkout in `staged`, `unstaged`, `untracked` and `conflicted`. A path can appear in both staged and unstaged. Renames count as a deletion and an addition.
 - **Release scope** — `manifests[].file_count` counts net changes since the baseline. An unstaged edit can cancel a staged edit, leaving this count at zero. A missing baseline gives `null`.
-- **Shared code** — with `--all`, source builds also report `shared_candidates` for changes outside nested packages with known baselines. Match each `commit` to `boundary.commit`. Inspect the full report for paths and check actual imports and build inputs before recommending a bump.
+- **Shared code** — with `--all`, `shared_candidates` lists changes outside nested packages with known baselines. Match each `commit` to `boundary.commit`. Inspect the full report for paths and check actual imports and build inputs before recommending a bump.
 - **Details** — drop `--summary` to include `changes` with four path lists and `manifests[].files`. Check shared code and dependents separately.
 - **Errors** — with `--json`, parse stdout even on a nonzero exit. Expect `ok: false` and `error.code` plus `error.message`. Retry `no_manifest` with `--all`. Resolve `version_conflict` before editing. Inspect `warnings` even on success.
 

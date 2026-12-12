@@ -1,23 +1,27 @@
-## Install ShipYet for Codex
+## ShipYet 0.3.0
 
-With Node.js 22+ and Git, run this once and start a fresh session.
+Codex, Claude Code and Cursor can now prompt a release review after file edits. Hooks are optional. To install or upgrade with reminders in Codex, run this with Node.js 22+ and Git.
 
 ```sh
-npx --yes github:plohoneploho/shipyet#v0.2.0
+npx --yes github:plohoneploho/shipyet#v0.3.0 --hooks remind
 ```
 
-Append `--manual` to use the skill only when you call `$shipyet` in Codex. Use `--agent claude-code`, `--agent cursor` or `--skill-only` for other setups.
+Start a fresh session and use `/hooks` in Codex CLI to review and trust the new entries. Use `--agent claude-code`, `--agent cursor` or `--agent all` to select other clients.
 
-## What's new
+## Choose when to review
 
-- Install the skill and a native CLI together without a Rust toolchain. The installer checks the downloaded file against `SHA256SUMS` and verifies the CLI version.
-- See staged, unstaged, untracked and conflicted paths separately. A staged change stays visible even when an unstaged edit cancels it out.
-- Start with `--json --summary` for per-package counts. Request full path lists only when needed.
+- `--hooks remind` asks the agent to check the release before answering, once per edited turn.
+- `--hooks review` requests one extra read-only pass at the end of an edited turn. This may use additional tokens.
+- `--hooks off` removes ShipYet’s hook entries for the selected clients and keeps the skill and CLI.
 
-## Upgrading from 0.1
+Hooks listen for native editing tools. Use the skill explicitly after shell-only changes.
 
-JSON consumers should check `schema_version` (currently 1) and `ok`. Parse stdout on nonzero exits to read `error.code` and `error.message`. Full reports keep `manifests[].files`. Summary reports omit the path lists.
+## Monorepos
 
-Keep one skill copy per client. Back up any custom skill files before switching installers. The installer preserves local edits and leaves PATH unchanged.
+`shipyet --all --json` now lists `shared_candidates` by baseline. This helps identify shared code that may affect a package even when its own directory has no changes. Check imports and build inputs to confirm which packages need a release.
 
-[English guide](https://github.com/plohoneploho/shipyet/blob/v0.2.0/README.md) · [Инструкция на русском](https://github.com/plohoneploho/shipyet/blob/v0.2.0/README.ru.md)
+## Upgrading from 0.2
+
+Omit `--hooks` to keep your current hook settings. Enabling hooks requires the native 0.3.0 CLI and is incompatible with a manual-only Codex installation. JSON reports keep `schema_version: 1` and existing package counts. The new `shared_candidates` field omits paths in summary mode.
+
+[English guide](https://github.com/plohoneploho/shipyet/blob/v0.3.0/README.md) · [Инструкция на русском](https://github.com/plohoneploho/shipyet/blob/v0.3.0/README.ru.md)
