@@ -5,7 +5,7 @@ use crate::manifest::{self, Change, Manifest, SOURCES, State};
 use anyhow::{Context, Result, ensure};
 use changes::{Changes, Counts};
 use serde::Serialize;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStdout, Command, Stdio};
 
@@ -65,11 +65,20 @@ impl Review {
 }
 
 #[derive(Serialize)]
+pub struct SharedCandidates {
+    pub commit: String,
+    pub file_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<String>>,
+}
+
+#[derive(Serialize)]
 pub struct Report {
     pub head: String,
     pub shallow: bool,
     pub truncated: bool,
     pub manifests: Vec<Review>,
+    pub shared_candidates: Vec<SharedCandidates>,
     pub warnings: Vec<String>,
     change_counts: Counts,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -101,12 +110,13 @@ pub fn inspect(all: bool, summary: bool) -> Result<Report> {
             format!("no readable version sources: {}", warnings.join(", ")),
         ));
     }
-    collect_files(&mut manifests, &repo.changes)?;
+    let shared_candidates = collect_files(&mut manifests, &repo.changes, summary)?;
     Ok(Report {
         head: repo.head,
         shallow: repo.shallow,
         truncated: history.truncated,
         manifests,
+        shared_candidates,
         warnings,
         change_counts: repo.changes.counts(),
         changes: (!summary).then_some(repo.changes),
@@ -215,17 +225,26 @@ fn directory(path: &str) -> &str {
     &path[..path.rfind('/').map_or(0, |i| i + 1)]
 }
 
-// Limit each comparison to the directories sharing that baseline.
-fn collect_files(manifests: &mut [Review], changes: &Changes) -> Result<()> {
-    let mut groups = HashMap::<String, Vec<&mut Review>>::new();
+// Keep directory counts local. A shared module can affect several packages,
+// so expose paths outside known nested packages once per distinct baseline.
+fn collect_files(
+    manifests: &mut [Review],
+    changes: &Changes,
+    summary: bool,
+) -> Result<Vec<SharedCandidates>> {
+    let mut groups = BTreeMap::<String, Vec<&mut Review>>::new();
+    let mut packages = BTreeSet::new();
     for review in manifests {
         if let Some(b) = &review.boundary {
+            if review.path.contains('/') {
+                packages.insert(directory(&review.path).to_owned());
+            }
             groups.entry(b.commit.clone()).or_default().push(review);
         }
     }
+    let mut shared = vec![];
     for (commit, reviews) in groups {
-        let mut args = vec![
-            "--literal-pathspecs",
+        let diff = git(&[
             "diff",
             "--no-ext-diff",
             "--no-textconv",
@@ -234,13 +253,30 @@ fn collect_files(manifests: &mut [Review], changes: &Changes) -> Result<()> {
             "-z",
             &commit,
             "--",
-        ];
-        let dirs: BTreeSet<_> = reviews.iter().map(|m| directory(&m.path)).collect();
-        if !dirs.contains("") && dirs.iter().map(|s| s.len() + 3).sum::<usize>() < 24000 {
-            args.extend(dirs);
-        }
-        let diff = git(&args)?;
+        ])?;
         let files: BTreeSet<_> = changes.with_untracked(&diff).collect();
+        if reviews.iter().any(|m| m.path.contains('/')) {
+            let mut candidates = SharedCandidates {
+                commit,
+                file_count: 0,
+                files: (!summary).then(Vec::new),
+            };
+            for &path in &files {
+                if path
+                    .match_indices('/')
+                    .any(|(i, _)| packages.contains(&path[..=i]))
+                {
+                    continue;
+                }
+                candidates.file_count += 1;
+                if let Some(list) = &mut candidates.files {
+                    list.push(path.to_owned());
+                }
+            }
+            if candidates.file_count > 0 {
+                shared.push(candidates);
+            }
+        }
         for m in reviews {
             let prefix = directory(&m.path);
             let matching = files.range(prefix..).take_while(|p| p.starts_with(prefix));
@@ -254,7 +290,7 @@ fn collect_files(manifests: &mut [Review], changes: &Changes) -> Result<()> {
             });
         }
     }
-    Ok(())
+    Ok(shared)
 }
 
 // One process reads all snapshots by object id. No checkout or diff patch parsing.

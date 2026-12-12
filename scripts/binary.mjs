@@ -32,9 +32,12 @@ export async function download(request = fetch) {
   return data
 }
 
-export function verify(path) {
+export function verify(path, requireHooks = false) {
   const info = JSON.parse(execFileSync(path, ['--version', '--json'], { timeout: 10000 }))
   if (!info.ok || info.name !== 'shipyet' || info.schema_version !== 1 || info.cli_version !== version) {
     throw new Error(`Expected the ShipYet ${version} CLI with JSON schema 1`)
+  }
+  if (requireHooks && info.hook_version !== 1) {
+    throw new Error('This ShipYet binary does not support hooks. Use --binary with a compatible build.')
   }
 }

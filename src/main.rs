@@ -1,4 +1,5 @@
 mod git;
+mod hooks;
 mod manifest;
 
 use anyhow::Result;
@@ -16,7 +17,10 @@ Run in a Git repository root. Inspect local Git data without updating the reposi
   --json      Write versioned results or errors to stdout
   --summary   Omit file paths and keep counts per manifest
   -V          Show version
-  -h, --help  Show this help";
+  -h, --help  Show this help
+
+shipyet hook <codex|claude-code|cursor> <remind|review>
+  Read one client event from stdin and return the client's JSON response.";
 
 fn print_report(report: &Report) {
     println!("HEAD {}", &report.head[..10]);
@@ -49,15 +53,29 @@ fn print_report(report: &Report) {
                 count
             );
             let Some(files) = m.files() else { continue };
-            for file in files.iter().take(8) {
-                println!("    {}", file.escape_debug());
-            }
-            if files.len() > 8 {
-                println!("    ... {} more (use --json)", files.len() - 8);
-            }
+            print_files(files);
         } else {
             println!("  No verified boundary. Review project policy and history manually.");
         }
+    }
+    for shared in &report.shared_candidates {
+        println!(
+            "\nOutside nested packages since {}   {} file(s) to check for shared impact",
+            &shared.commit[..10],
+            shared.file_count
+        );
+        if let Some(files) = &shared.files {
+            print_files(files);
+        }
+    }
+}
+
+fn print_files(files: &[String]) {
+    for file in files.iter().take(8) {
+        println!("    {}", file.escape_debug());
+    }
+    if files.len() > 8 {
+        println!("    ... {} more (use --json)", files.len() - 8);
     }
 }
 
@@ -112,6 +130,14 @@ struct Evidence {
 }
 
 fn run(args: &[String], as_json: bool) -> Result<()> {
+    if let [cmd, agent, mode] = args
+        && cmd == "hook"
+        && matches!(agent.as_str(), "codex" | "claude-code" | "cursor")
+        && matches!(mode.as_str(), "remind" | "review")
+    {
+        println!("{}", hooks::respond(agent, mode));
+        return Ok(());
+    }
     let mut all = false;
     let mut summary = false;
     for arg in args {
@@ -128,7 +154,7 @@ fn run(args: &[String], as_json: bool) -> Result<()> {
             }
             "--version" | "-V" => {
                 if as_json {
-                    return emit(true, json!({"name":"shipyet"}));
+                    return emit(true, json!({"name":"shipyet", "hook_version":1}));
                 }
                 println!("shipyet {VERSION}");
                 return Ok(());

@@ -80,6 +80,38 @@ test('CLI resolves each package against its own tag', () => {
   }
 })
 
+test('a shared change outside two clean app directories is reported once per baseline', () => {
+  const full = report('shared', '--all')
+  assert.deepEqual(full.manifests.filter(m => m.boundary).map(m => m.file_count), [0, 0])
+  const commit = git('shared', 'rev-parse', 'web@1.0.0')
+  assert.deepEqual(full.shared_candidates, [{ commit, file_count: 1, files: ['shared/format.mjs'] }])
+  const compact = report('shared', '--all', '--summary')
+  assert.deepEqual(compact.shared_candidates, [{ commit, file_count: 1 }])
+  assert.deepEqual(report('packages', '--all').shared_candidates, [])
+})
+
+test('shared paths compare against each distinct baseline and include untracked files', () => {
+  const cwd = join(root, 'outside')
+  mkdirSync(cwd)
+  git('outside', 'init', '--template=', '-b', 'main')
+  function add(name) {
+    mkdirSync(join(cwd, name))
+    writeFileSync(join(cwd, name, 'VERSION'), '1.2.3\n')
+    git('outside', 'add', '.')
+    git('outside', 'commit', '-m', 'Add ' + name)
+    return git('outside', 'rev-parse', 'HEAD')
+  }
+  const first = add('one')
+  writeFileSync(join(cwd, 'base.js'), 'export const base = 1')
+  const second = add('two')
+  writeFileSync(join(cwd, 'common.js'), 'export const common = 2')
+  writeFileSync(join(cwd, 'one', 'local.js'), 'export const local = 3')
+  const { shared_candidates } = report('outside', '--all')
+  assert.equal(shared_candidates.length, 2)
+  assert.deepEqual(shared_candidates.find(c => c.commit === first).files, ['base.js', 'common.js'])
+  assert.deepEqual(shared_candidates.find(c => c.commit === second).files, ['common.js'])
+})
+
 test('CLI prefers a newer version change over an old tag or a dependency edit', () => {
   const cwd = join(root, 'history')
   mkdirSync(cwd)

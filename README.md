@@ -9,11 +9,18 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="#agent-hooks">Agent hooks</a> ·
   <a href="#rust-cli">Rust CLI</a> ·
   <a href="#examples">Examples</a> ·
   <a href="README.ru.md">По-русски</a> ·
   <a href="LICENSE">MIT</a>
 </p>
+
+> **You** · $shipyet I added a public function. Do I need to bump the version again?
+>
+> **ShipYet** · Keep **1.3.0**. The new `initials()` export fits the minor bump from `1.2.3`. The code is staged. The version and changelog are still only in the working tree.
+
+A review is **read-only**. ShipYet checks packages independently and discounts reverted changes. Ask the agent to update version files or draft release notes when you’re ready. Committing, tagging, pushing, publishing and deploying require separate authorization.
 
 ## Quick start
 
@@ -34,12 +41,6 @@ The installer selects a [release binary](https://github.com/plohoneploho/shipyet
 
 Open a fresh session and call **`$shipyet`** in Codex or **`/shipyet`** in Claude Code and Cursor.
 
-> $shipyet We added a public function. Is the version we prepared enough? Leave the files untouched.
-
-**Keep `1.3.0`.** The new `initials()` export calls for a minor bump from `1.2.3`. The code is staged, but the version and changelog are still in the working tree. Git alone can’t confirm publication.
-
-A review is **read-only**. ShipYet checks each package separately and discounts reverted changes. Ask the agent to update version files or draft release notes when you’re ready. Committing, tagging, pushing, publishing and deploying require separate authorization.
-
 ### Skill only
 
 For a project install, run `npx skills add plohoneploho/shipyet` with the [Skills CLI](https://github.com/vercel-labs/skills) or copy the entire [shipyet folder](skills/shipyet/) into the directory for your agent. Preserve any local edits first. For a personal installation, use the same path under your home directory.
@@ -51,6 +52,34 @@ For a project install, run `npx skills add plohoneploho/shipyet` with the [Skill
 | [Cursor](https://cursor.com/docs/skills) | `.cursor/skills/shipyet/` |
 
 For example, Codex should find `~/.agents/skills/shipyet/SKILL.md` for personal use. Keep one copy per agent. Other clients can use the same [Agent Skills](https://agentskills.io/specification) folder.
+
+## Agent hooks
+
+Hooks are optional. Choose a mode per client. Without `--hooks`, setup leaves hook settings alone.
+
+| Mode | When the agent edits files in a Git checkout |
+| --- | --- |
+| `remind` | Adds a reminder to the first matching tool result per turn. The agent can review before answering. |
+| `review` | Requests one extra read-only pass at the end of an edited turn. This can spend additional tokens. |
+| `off` | Removes ShipYet’s hooks for the selected clients offline. Keeps the skill, CLI and other hooks. |
+
+Hooks require the **source build** in this checkout. The `v0.2.0` download predates them. From the repository root, build once and run one of these examples.
+
+```powershell
+cargo build --release --locked
+node scripts/install.mjs --binary "$PWD/target/release/shipyet.exe" --agent codex --hooks remind
+```
+
+```sh
+cargo build --release --locked
+node scripts/install.mjs --binary "$PWD/target/release/shipyet" --agent claude-code --hooks review
+```
+
+Repeat with another mode to switch. Use `--agent cursor` or `--agent all` for broader coverage. To disable all three, run `node scripts/install.mjs --agent all --hooks off`. Enabling requires the native CLI and is incompatible with a manual-only Codex skill.
+
+Setup merges entries into [Codex](https://developers.openai.com/codex/hooks/) `~/.codex/hooks.json`, [Claude Code](https://code.claude.com/docs/en/hooks) `~/.claude/settings.json` or [Cursor](https://cursor.com/docs/agent/hooks) `~/.cursor/hooks.json`. It respects `CODEX_HOME` and `CLAUDE_CONFIG_DIR` unless you supply `--home`. Restart the client. **Review and trust new or changed Codex entries in `/hooks`**. On Windows the generated Codex and Cursor commands use PowerShell.
+
+ShipYet listens for native edit tools through `PostToolUse` and clears the turn’s empty marker in `~/.shipyet/hook-state/` at `Stop`. Cursor uses `postToolUse` and `stop`. Shell-only edits, missing turn IDs and invalid events are skipped. The handler never runs Git or saves prompts and patches. The agent performs the review. Use the skill explicitly if your client misses an event.
 
 ## Rust CLI
 
@@ -92,6 +121,7 @@ Start with `--json --summary`. It returns one compact object with `schema_versio
 
 - **Working state** — `change_counts` counts paths across the checkout in `staged`, `unstaged`, `untracked` and `conflicted`. A path can appear in both staged and unstaged. Renames count as a deletion and an addition.
 - **Release scope** — `manifests[].file_count` counts net changes since the baseline. An unstaged edit can cancel a staged edit, leaving this count at zero. A missing baseline gives `null`.
+- **Shared code** — with `--all`, source builds also report `shared_candidates` for changes outside nested packages with known baselines. Match each `commit` to `boundary.commit`. Inspect the full report for paths and check actual imports and build inputs before recommending a bump.
 - **Details** — drop `--summary` to include `changes` with four path lists and `manifests[].files`. Check shared code and dependents separately.
 - **Errors** — with `--json`, parse stdout even on a nonzero exit. Expect `ok: false` and `error.code` plus `error.message`. Retry `no_manifest` with `--all`. Resolve `version_conflict` before editing. Inspect `warnings` even on success.
 
@@ -111,7 +141,7 @@ Start with `--json --summary`. It returns one compact object with `schema_versio
 
 ## Examples
 
-From this repository, generate three local Git repositories with Node.js 22+ and Git. Choose a new directory. No account or package registry is required.
+From this repository, generate four local Git repositories with Node.js 22+ and Git. Choose a new directory. No account or package registry is required.
 
 ```sh
 node examples/fixtures.mjs demo
@@ -124,6 +154,7 @@ cd demo/prepared
 | `demo/prepared` | Keep **1.3.0**. The new export is staged and the version is already prepared. |
 | `demo/reverted` | Stay on **1.2.3**. The feature was fully reverted. |
 | `demo/packages` | Recommend **1.3.0** for names and **2.0.2** for time. One adds an API, the other fixes a conversion. |
+| `demo/shared` | Recommend **1.0.1** for both apps. Each bundles the same fixed formatter outside its directory. |
 
 ## Development
 
@@ -137,4 +168,4 @@ cargo build --locked
 node --test
 ```
 
-Run the local `shipyet` binary (`shipyet.exe` on Windows) by its absolute path from the repository under review. Tests verify Git state and CLI output. Evaluate agent recommendations separately against the examples above.
+Run the local `shipyet` binary (`shipyet.exe` on Windows) by its absolute path from the repository under review. Tests run offline. To evaluate an agent separately, run `node examples/evaluate.mjs codex exec --ephemeral --sandbox read-only -` from the source root. This makes four agent calls using your account. The runner sends the skill and task on stdin in each temporary repository. It checks the JSON recommendations and verifies that HEAD, status and diffs stay unchanged.

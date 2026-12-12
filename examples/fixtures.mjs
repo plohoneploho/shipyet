@@ -77,4 +77,21 @@ write('names/index.mjs', extended)
 write('time/index.mjs', 'export const minutesToSeconds = minutes => minutes * 60\n')
 commit('Update names and time')
 
-console.log(`Created prepared, reverted and packages in ${root}`)
+// These apps bundle source outside their own directories.
+const apps = repository('shared')
+apps.write('package.json', { private: true, workspaces: ['admin', 'web'] })
+apps.write('README.md', 'Each app ships independently under SemVer. Both bundle shared/. Trim surrounding spaces from display names.\n')
+mkdirSync(join(apps.cwd, 'shared'))
+apps.write('shared/format.mjs', 'export const format = name => name\n')
+for (const name of ['admin', 'web']) {
+  mkdirSync(join(apps.cwd, name))
+  apps.write(name + '/package.json', { name, version: '1.0.0' })
+  apps.write(name + '/index.mjs', 'export { format } from "../shared/format.mjs"\n')
+}
+apps.commit('Ship both apps')
+apps.git('tag', 'admin@1.0.0')
+apps.git('tag', 'web@1.0.0')
+apps.write('shared/format.mjs', 'export const format = name => name.trim()\n')
+apps.commit('Fix display names with surrounding spaces')
+
+console.log(`Created prepared, reverted, packages and shared in ${root}`)

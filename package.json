@@ -14,6 +14,7 @@
   "files": [
     "scripts/install.mjs",
     "scripts/binary.mjs",
+    "scripts/hooks.mjs",
     "skills/shipyet"
   ]
 }

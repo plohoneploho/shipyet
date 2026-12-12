@@ -61,3 +61,37 @@ test('generator ignores inherited Git identity and refuses to reuse a directory'
   assert.equal(git('prepared', 'log', '-1', '--format=%an <%ae>'), 'Demo Maintainer <demo@example.org>')
   assert.throws(generate, /EEXIST/)
 })
+
+test('both apps depend on the shared fix', async () => {
+  assert.equal(git('shared', 'diff', '--name-only', 'web@1.0.0'), 'shared/format.mjs')
+  for (const app of ['admin', 'web']) {
+    const { format } = await load('shared', app + '/index.mjs')
+    assert.equal(format('  Ada  '), 'Ada')
+  }
+})
+
+test('evaluation catches a repeated bump and edits without contacting a model', () => {
+  const evaluate = fileURLToPath(new URL('../examples/evaluate.mjs', import.meta.url))
+  const stub = `
+    const { readFileSync, writeFileSync } = require('node:fs')
+    const name = require('node:path').basename(process.cwd())
+    if (!readFileSync(0, 'utf8').includes('ShipYet')) process.exit(1)
+    if (name === 'reverted') writeFileSync('unexpected', 'update')
+    console.log(JSON.stringify({
+      prepared: { '@demo/names': '1.4.0' },
+      reverted: { '@demo/names': '1.2.3' },
+      packages: { '@demo/names': '1.3.0', '@demo/time': '2.0.2' },
+      shared: { admin: '1.0.1', web: '1.0.1' },
+    }[name]))
+  `
+  assert.throws(() => execFileSync(process.execPath, [evaluate, process.execPath, '-e', stub], {
+    encoding: 'utf8', stdio: 'pipe',
+  }), error => {
+    assert.equal(error.status, 1)
+    assert.match(error.stderr, /FAIL prepared.*1\.3\.0/)
+    assert.match(error.stderr, /FAIL reverted.*changed Git state/)
+    assert.match(error.stdout, /PASS packages/)
+    assert.match(error.stdout, /PASS shared/)
+    return true
+  })
+})

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { assetName, download, sha256, version } from '../scripts/binary.mjs'
+import { planHooks } from '../scripts/hooks.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const installer = join(root, 'scripts/install.mjs')
@@ -164,4 +165,114 @@ test('an agent directory linked outside the install path is never followed', t =
   assert.notEqual(run('--agent', 'all', '--binary', binary).status, 0)
   assert.equal(existsSync(installed), false)
   assert.equal(existsSync(join(target, 'skills')), false)
+})
+
+test('hooks are opt-in, replaceable, and removable offline for each client', t => {
+  const { home, install, installed } = sandbox(t)
+  const codex = join(home, '.codex/hooks.json')
+  const claude = join(home, '.claude/settings.json')
+  const cursor = join(home, '.cursor/hooks.json')
+  const other = { matcher: 'Write', hooks: [{ type: 'command', command: 'my-linter' }] }
+  const prefs = { theme: 'dark', hooks: { PostToolUse: [other], SessionStart: [] } }
+  mkdirSync(join(home, '.claude'))
+  writeFileSync(claude, JSON.stringify(prefs))
+  const config = file => JSON.parse(read(file))
+  const setup = mode => install('--agent', 'all', '--binary', binary, '--hooks', mode)
+  install('--agent', 'all', '--binary', binary)
+  assert.equal(existsSync(codex), false)
+  assert.equal(existsSync(cursor), false)
+  assert.deepEqual(config(claude), prefs)
+  setup('remind')
+  const first = [codex, claude, cursor].map(read)
+  setup('remind')
+  assert.deepEqual([codex, claude, cursor].map(read), first)
+  assert.match(config(codex).hooks.PostToolUse[0].matcher, /apply_patch/)
+  assert.match(config(codex).hooks.Stop[0].hooks[0].command, /hook codex remind$/)
+  assert.equal(config(cursor).version, 1)
+  assert.equal(config(cursor).hooks.stop[0].loop_limit, 1)
+  setup('review')
+  assert.equal(config(codex).hooks.Stop.length, 1)
+  assert.equal(config(cursor).hooks.postToolUse.length, 1)
+  assert.match(config(cursor).hooks.stop[0].command, /hook cursor review$/)
+  const { command, args } = config(claude).hooks.PostToolUse[1].hooks[0]
+  assert.equal(command, installed)
+  assert.deepEqual(args, ['hook', 'claude-code', 'review'])
+  assert.deepEqual(config(claude).hooks.PostToolUse[0], other)
+  install('--agent', 'claude-code', '--hooks', 'off')
+  assert.deepEqual(config(claude), prefs)
+  assert.equal(config(codex).hooks.Stop.length, 1)
+  install('--agent', 'all', '--hooks', 'off')
+  install('--agent', 'all', '--hooks', 'off')
+  assert.deepEqual(config(codex).hooks, {})
+  assert.deepEqual(config(cursor).hooks, {})
+  assert.ok(existsSync(installed))
+})
+
+test('invalid or edited hook settings survive setup, including --agent all', t => {
+  const { home, installed, run, install } = sandbox(t)
+  const file = join(home, '.cursor/hooks.json')
+  mkdirSync(dirname(file))
+  const args = ['--agent', 'all', '--binary', binary, '--hooks', 'review']
+  for (const raw of ['{', 'null', '{"version":2}', '{"hooks":{"stop":{}}}']) {
+    writeFileSync(file, raw)
+    assert.notEqual(run(...args).status, 0)
+    assert.equal(read(file), raw)
+    assert.equal(existsSync(installed), false)
+    assert.equal(existsSync(join(home, '.codex/hooks.json')), false)
+  }
+  writeFileSync(file, '{}')
+  install(...args)
+  const config = JSON.parse(read(file))
+  config.hooks.stop[0].timeout = 42
+  const raw = JSON.stringify(config)
+  writeFileSync(file, raw)
+  assert.notEqual(run(...args).status, 0)
+  assert.notEqual(run('--agent', 'all', '--hooks', 'off').status, 0)
+  assert.equal(read(file), raw)
+})
+
+test('a concurrent settings update wins over a pending hook plan', t => {
+  const { home, installed } = sandbox(t)
+  const dir = join(home, '.claude')
+  const path = join(dir, 'settings.json')
+  mkdirSync(dir)
+  writeFileSync(path, '{}')
+  const apply = planHooks(dir, 'claude-code', installed, 'remind')
+  const edited = '{"theme":"light"}'
+  writeFileSync(path, edited)
+  assert.throws(apply, /Settings changed/)
+  assert.equal(read(path), edited)
+})
+
+test('automatic hooks never silently override manual-only Codex', t => {
+  const { home, install, run } = sandbox(t)
+  for (const flags of [['--manual'], ['--skill-only']]) {
+    assert.notEqual(run('--hooks', 'review', ...flags).status, 0)
+  }
+  install('--manual', '--skill-only')
+  assert.notEqual(run('--hooks', 'remind', '--binary', binary).status, 0)
+  assert.equal(existsSync(join(home, '.codex/hooks.json')), false)
+})
+
+test('generated commands run with spaces and quotes in the install path', t => {
+  const { home } = sandbox(t)
+  const profile = join(home, "Ada's files & projects")
+  execFileSync(process.execPath, [installer, '--binary', binary, '--home', profile, '--agent', 'all', '--hooks', 'remind'])
+  const config = file => JSON.parse(read(join(profile, file))).hooks
+  const cwd = join(home, 'checkout')
+  mkdirSync(join(cwd, '.git'), { recursive: true })
+  for (const [hook, tool, ids] of [
+    [config('.codex/hooks.json').PostToolUse[0].hooks[0], 'apply_patch', { session_id: 'a', turn_id: 'b' }],
+    [config('.claude/settings.json').PostToolUse[0].hooks[0], 'Edit', { session_id: 'a', prompt_id: 'b' }],
+    [config('.cursor/hooks.json').postToolUse[0], 'Write', { conversation_id: 'a', generation_id: 'b' }],
+  ]) {
+    const hook_event_name = ids.generation_id ? 'postToolUse' : 'PostToolUse'
+    const input = JSON.stringify({ ...ids, cwd, tool_name: tool, hook_event_name })
+    const [program, ...args] = hook.args ? [hook.command, ...hook.args] : process.platform === 'win32'
+      ? ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', hook.command]
+      : ['/bin/sh', '-c', hook.command]
+    const result = execFileSync(program, args, { cwd, input, encoding: 'utf8' })
+    assert.match(result, /ShipYet skill/)
+  }
+  assert.equal(readdirSync(join(profile, '.shipyet/hook-state')).length, 3)
 })
