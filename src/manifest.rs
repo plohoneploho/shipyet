@@ -47,7 +47,10 @@ impl Manifest {
                 (field("name"), field("version"))
             }
             Some("pyproject.toml" | "Cargo.toml") => {
-                let root = text.parse::<toml::Table>()?;
+                // TOML diagnostics can include entire source lines from private manifests.
+                let root = text
+                    .parse::<toml::Table>()
+                    .map_err(|_| anyhow::anyhow!("invalid TOML manifest"))?;
                 let package = if file == Some("Cargo.toml") {
                     let workspace = root.get("workspace").and_then(|w| w.get("package"));
                     match root.get("package") {

@@ -1,19 +1,29 @@
 mod git;
 mod manifest;
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use git::{Report, inspect};
-use std::{env, io};
+use serde::Serialize;
+use serde_json::json;
+use std::{env, fmt, io, process::ExitCode};
 
-const HELP: &str = "shipyet [--all] [--json]
+const SCHEMA_VERSION: u8 = 1;
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+const HELP: &str = "shipyet [--all] [--json] [--summary]
 Run in a Git repository root. Inspect local Git data without updating the repository.
   --all       Include nested package.json, Cargo.toml, pyproject.toml and VERSION
-  --json      Print machine-readable evidence
+  --json      Write versioned results or errors to stdout
+  --summary   Omit file paths and keep counts per manifest
   -V          Show version
   -h, --help  Show this help";
 
 fn print_report(report: &Report) {
     println!("HEAD {}", &report.head[..10]);
+    let [staged, unstaged, untracked, conflicted] = report.counts();
+    println!(
+        "Staged {staged}   unstaged {unstaged}   untracked {untracked}   conflicted {conflicted}"
+    );
     if report.shallow {
         println!("Shallow clone. Earlier history may be unavailable.");
     }
@@ -31,13 +41,14 @@ fn print_report(report: &Report) {
             m.index.as_deref().unwrap_or("?").escape_debug(),
             m.working.as_deref().unwrap_or("?").escape_debug()
         );
-        if let (Some(b), Some(files)) = (&m.boundary, &m.files) {
+        if let (Some(b), Some(count)) = (&m.boundary, m.file_count) {
             println!(
                 "  {} {}   {} changed file(s)",
                 b.tag.as_deref().unwrap_or(b.kind).escape_debug(),
                 &b.commit[..10],
-                files.len()
+                count
             );
+            let Some(files) = m.files() else { continue };
             for file in files.iter().take(8) {
                 println!("    {}", file.escape_debug());
             }
@@ -50,30 +61,113 @@ fn print_report(report: &Report) {
     }
 }
 
-fn main() -> Result<()> {
+#[derive(Debug)]
+struct Failure {
+    code: &'static str,
+    message: String,
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+impl std::error::Error for Failure {}
+
+fn failure(code: &'static str, message: impl Into<String>) -> anyhow::Error {
+    Failure {
+        code,
+        message: message.into(),
+    }
+    .into()
+}
+
+#[derive(Serialize)]
+struct Output<T> {
+    schema_version: u8,
+    cli_version: &'static str,
+    ok: bool,
+    #[serde(flatten)]
+    payload: T,
+}
+
+fn emit(ok: bool, payload: impl Serialize) -> Result<()> {
+    let output = Output {
+        schema_version: SCHEMA_VERSION,
+        cli_version: VERSION,
+        ok,
+        payload,
+    };
+    let mut stdout = io::stdout().lock();
+    serde_json::to_writer(&mut stdout, &output)?;
+    io::Write::write_all(&mut stdout, b"\n")?;
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct Evidence {
+    summary: bool,
+    #[serde(flatten)]
+    report: Report,
+}
+
+fn run(args: &[String], as_json: bool) -> Result<()> {
     let mut all = false;
-    let mut json = false;
-    for arg in env::args().skip(1) {
+    let mut summary = false;
+    for arg in args {
         match arg.as_str() {
             "--all" => all = true,
-            "--json" => json = true,
+            "--summary" => summary = true,
+            "--json" => {}
             "--help" | "-h" => {
+                if as_json {
+                    return emit(true, json!({"help":HELP}));
+                }
                 println!("{HELP}");
                 return Ok(());
             }
             "--version" | "-V" => {
-                println!("shipyet {}", env!("CARGO_PKG_VERSION"));
+                if as_json {
+                    return emit(true, json!({"name":"shipyet"}));
+                }
+                println!("shipyet {VERSION}");
                 return Ok(());
             }
-            _ => bail!("unknown option {arg}\n{HELP}"),
+            _ => {
+                return Err(failure(
+                    "invalid_arguments",
+                    format!("unknown option {arg}"),
+                ));
+            }
         }
     }
-    let report = inspect(all)?;
-    if json {
-        serde_json::to_writer_pretty(io::stdout().lock(), &report)?;
-        println!();
+    let report = inspect(all, summary)?;
+    if as_json {
+        emit(true, Evidence { summary, report })?;
     } else {
         print_report(&report);
     }
     Ok(())
+}
+
+fn main() -> ExitCode {
+    let args: Vec<_> = env::args().skip(1).collect();
+    let as_json = args.iter().any(|a| a == "--json");
+    let Err(err) = run(&args, as_json) else {
+        return ExitCode::SUCCESS;
+    };
+    if as_json {
+        let code = err
+            .downcast_ref::<Failure>()
+            .map_or("inspection_failed", |e| e.code);
+        if let Err(write_error) = emit(
+            false,
+            json!({"error":{"code":code,"message":format!("{err:#}")}}),
+        ) {
+            eprintln!("Cannot write JSON: {write_error}");
+        }
+    } else {
+        eprintln!("Error: {err:#}");
+    }
+    ExitCode::FAILURE
 }

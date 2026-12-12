@@ -17,23 +17,32 @@
 
 ## Quick start
 
-Install the skill from your project with the [Skills CLI](https://github.com/vercel-labs/skills). Choose your agent when prompted. The skill needs Git, and the Rust CLI is optional.
+With Node.js 22+ and Git, install the Codex skill and native CLI in your home directory.
 
 ```sh
-npx skills add plohoneploho/shipyet
+npx --yes github:plohoneploho/shipyet#v0.2.0
 ```
+
+The installer selects a [release binary](https://github.com/plohoneploho/shipyet/releases/tag/v0.2.0), verifies its SHA-256 checksum and checks the CLI version. It leaves PATH and project instructions alone. Prebuilt targets include Windows x64, macOS x64 and ARM64, and Linux x64 and ARM64 (glibc).
+
+| Append to the command | What it does |
+| --- | --- |
+| `--manual` | Require an explicit **`$shipyet`** call in Codex. Reinstalling keeps this setting. |
+| `--agent claude-code`, `--agent cursor` or `--agent all` | Choose another client or install for all three. |
+| `--skill-only` | Skip the download and use Git directly if no trusted CLI is installed. |
+| `--binary /absolute/path/to/shipyet` | Use a trusted local build of this version. The installer will execute it to check its version. |
 
 Open a fresh session and call **`$shipyet`** in Codex or **`/shipyet`** in Claude Code and Cursor.
 
-> We added a public function. Is the version we prepared enough? Leave the files untouched.
+> $shipyet We added a public function. Is the version we prepared enough? Leave the files untouched.
 
 **Keep `1.3.0`.** The new `initials()` export calls for a minor bump from `1.2.3`. The code is staged, but the version and changelog are still in the working tree. Git alone can’t confirm publication.
 
 A review is **read-only**. ShipYet checks each package separately and discounts reverted changes. Ask the agent to update version files or draft release notes when you’re ready. Committing, tagging, pushing, publishing and deploying require separate authorization.
 
-### Manual installation
+### Skill only
 
-Copy the entire [shipyet folder](skills/shipyet/) into the directory for your agent. Preserve any local edits first. For a personal installation, use the same path under your home directory.
+For a project install, run `npx skills add plohoneploho/shipyet` with the [Skills CLI](https://github.com/vercel-labs/skills) or copy the entire [shipyet folder](skills/shipyet/) into the directory for your agent. Preserve any local edits first. For a personal installation, use the same path under your home directory.
 
 | Agent | Project path |
 | --- | --- |
@@ -47,24 +56,27 @@ For example, Codex should find `~/.agents/skills/shipyet/SKILL.md` for personal 
 
 The **`shipyet`** command compares the last commit, staged changes and working files. The agent weighs those facts against project rules, code and tests to recommend a version.
 
-Install from GitHub with stable Rust and Git.
+The skill checks the personal CLI location automatically. To run it yourself, start in the Git root.
 
 ```sh
-cargo install --git https://github.com/plohoneploho/shipyet --locked
+"$HOME/.shipyet/bin/shipyet" --all --json --summary
 ```
 
-Run it from the root of the repository under review. Tell your agent where the executable is installed to use it during reviews.
+```powershell
+& "$HOME\.shipyet\bin\shipyet.exe" --all --json --summary
+```
+
+For a standalone `shipyet` command, add the directory to your PATH or build from source with stable Rust.
 
 ```sh
-shipyet
-shipyet --all
-shipyet --all --json
+cargo install --git https://github.com/plohoneploho/shipyet --tag v0.2.0 --locked
 ```
 
 Use `--all` for nested packages and `--json` for full file lists. In the [prepared example](#examples), only the working tree has the new version.
 
 ```text
 HEAD 0137e2ce2e
+Staged 1   unstaged 2   untracked 0   conflicted 0
 
 package.json  [Prepared]
   HEAD 1.2.3   index 1.2.3   working 1.3.0
@@ -75,6 +87,13 @@ package.json  [Prepared]
 ```
 
 ### Read the report
+
+Start with `--json --summary`. It returns one compact object with `schema_version: 1`, `cli_version`, `ok`, Git history flags and a row per manifest. Use `--version --json` to check compatibility without opening a repository.
+
+- **Working state** — `change_counts` counts paths across the checkout in `staged`, `unstaged`, `untracked` and `conflicted`. A path can appear in both staged and unstaged. Renames count as a deletion and an addition.
+- **Release scope** — `manifests[].file_count` counts net changes since the baseline. An unstaged edit can cancel a staged edit, leaving this count at zero. A missing baseline gives `null`.
+- **Details** — drop `--summary` to include `changes` with four path lists and `manifests[].files`. Check shared code and dependents separately.
+- **Errors** — with `--json`, parse stdout even on a nonzero exit. Expect `ok: false` and `error.code` plus `error.message`. Retry `no_manifest` with `--all`. Resolve `version_conflict` before editing. Inspect `warnings` even on success.
 
 | JSON state | How to interpret it |
 | --- | --- |
@@ -88,8 +107,6 @@ package.json  [Prepared]
 
 **Baseline.** The CLI searches the latest 2,000 first-parent commits for version changes and matching tags such as `v1.2.3`, `1.2.3` or `@demo/names@1.2.3`. A newer version bump supersedes an older tag. A SemVer rollback requires a matching earlier tag whose file version agrees. The `introduced` boundary marks the first appearance of the source or version at that path. Check for renames. No boundary proves publication.
 
-**Changed files.** The CLI reads historical blobs in one Git process and groups comparisons by baseline. The `files` list covers net changes within the manifest directory, including non-ignored untracked files. Text output previews eight paths. In JSON, `[]` means no net changes and `null` means no baseline. Review shared code and dependents separately.
-
 **Limits.** Check `shallow`, `truncated` and `warnings`. The CLI expects a commit, UTF-8 paths and regular manifests up to 8 MiB. In `--all` mode it reports unreadable manifests as warnings when other sources are readable. Unresolved version conflicts stop the scan. Use Git directly for deeper history and tag-only releases. Use trusted checkouts because local Git settings and filters apply.
 
 ## Examples
@@ -99,7 +116,7 @@ From this repository, generate three local Git repositories with Node.js 22+ and
 ```sh
 node examples/fixtures.mjs demo
 cd demo/prepared
-shipyet
+"$HOME/.shipyet/bin/shipyet"
 ```
 
 | Repository | Expected decision |

@@ -1,0 +1,19 @@
+{
+  "name": "shipyet",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Install the ShipYet agent skill and native Git release inspector",
+  "license": "MIT",
+  "repository": "github:plohoneploho/shipyet",
+  "bin": {
+    "shipyet-setup": "scripts/install.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "scripts/install.mjs",
+    "scripts/binary.mjs",
+    "skills/shipyet"
+  ]
+}

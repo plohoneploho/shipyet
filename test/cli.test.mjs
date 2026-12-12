@@ -103,6 +103,7 @@ test('CLI prefers a newer version change over an old tag or a dependency edit', 
   assert.equal(pkg.boundary.tag, null)
   assert.deepEqual(pkg.files.sort(), ['new file.mjs', 'package.json'])
 })
+
 function versionRepo(name) {
   const cwd = join(root, name)
   mkdirSync(cwd)
@@ -165,6 +166,7 @@ test('retains the HEAD version when the manifest is staged for removal', () => {
   assert.equal(pkg.state, 'unknown')
   assert.deepEqual(pkg.files, ['VERSION'])
 })
+
 test('a malformed nested fixture remains visible without hiding valid sources', () => {
   versionRepo('mixed')
   git('mixed', 'config', 'log.showRoot', 'false')
@@ -173,6 +175,14 @@ test('a malformed nested fixture remains visible without hiding valid sources', 
   const result = report('mixed', '--all')
   assert.equal(result.manifests[0].boundary.kind, 'introduced')
   assert.match(result.warnings[0], /bad\/package.json/)
+})
+
+test('a malformed TOML warning omits manifest contents', () => {
+  versionRepo('invalid-toml')
+  writeFileSync(join(root, 'invalid-toml', 'Cargo.toml'), 'private = "do not echo this')
+  const result = report('invalid-toml', '--all', '--summary')
+  assert.match(result.warnings[0], /Cargo\.toml.*invalid TOML/)
+  assert.doesNotMatch(JSON.stringify(result), /do not echo this/)
 })
 
 test('stops on an unresolved version conflict', () => {
@@ -184,8 +194,9 @@ test('stops on an unresolved version conflict', () => {
   write('1.0.1')
   git('conflict', 'commit', '-am', 'Patch')
   assert.throws(() => git('conflict', 'merge', 'feature', '-m', 'Merge'))
-  assert.throws(() => report('conflict'), /unresolved conflict/)
+  checkError(join(root, 'conflict'), 'version_conflict', '--json')
 })
+
 test('reverting only a bump does not hide an unreleased feature', () => {
   const write = versionRepo('rollback')
   git('rollback', 'tag', 'v1.0.0')
@@ -212,6 +223,7 @@ test('intent-to-add keeps the working version without claiming a release', () =>
   assert.equal(pkg.index, null)
   assert.equal(pkg.working, '1.0.0')
 })
+
 test('a tree in place of a historical manifest does not corrupt later batch reads', () => {
   versionRepo('tree')
   const cwd = join(root, 'tree')
@@ -227,4 +239,47 @@ test('a tree in place of a historical manifest does not corrupt later batch read
   const result = report('tree', '--all')
   assert.match(result.warnings[0], /a\/package.json/)
   assert.equal(result.manifests.find(m => m.path === 'z/package.json').head, '2.3.4')
+})
+
+function checkError(cwd, code, ...args) {
+  assert.throws(() => execFileSync(binary, args, { cwd, env, encoding: 'utf8', stdio: 'pipe' }), err => {
+    assert.equal(err.status, 1)
+    const result = JSON.parse(err.stdout)
+    assert.equal(result.ok, false)
+    assert.equal(result.schema_version, 1)
+    assert.equal(result.error.code, code)
+    assert.ok(result.error.message)
+    assert.equal(err.stderr, '')
+    return true
+  })
+}
+
+test('structured errors work before and after argument parsing', () => {
+  checkError(scratch, 'invalid_arguments', '--other', '--json')
+  checkError(scratch, 'repository_unavailable', '--summary', '--json')
+  checkError(join(root, 'packages/names'), 'not_at_root', '--json')
+  const cwd = join(root, 'broken')
+  mkdirSync(cwd)
+  git('broken', 'init', '--template=', '-b', 'main')
+  git('broken', 'commit', '--allow-empty', '-m', 'Initial commit')
+  checkError(cwd, 'no_manifest', '--json')
+  writeFileSync(join(cwd, 'package.json'), '{')
+  checkError(cwd, 'invalid_manifest', '--json')
+  checkError(cwd, 'invalid_manifest', '--all', '--json')
+})
+
+test('summary preserves all review evidence except the path arrays', () => {
+  const full = report('packages', '--all')
+  const compact = report('packages', '--summary', '--all')
+  assert.equal(full.schema_version, 1)
+  assert.equal(full.ok, true)
+  assert.equal(full.summary, false)
+  assert.equal(compact.summary, true)
+  assert.equal(compact.cli_version, execFileSync(binary, ['--version'], { env, encoding: 'utf8' }).trim().split(' ')[1])
+  delete full.changes
+  for (const manifest of full.manifests) {
+    assert.equal(manifest.file_count, manifest.files?.length ?? null)
+    delete manifest.files
+  }
+  assert.deepEqual(compact, { ...full, summary: true })
 })

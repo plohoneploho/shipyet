@@ -1,5 +1,9 @@
+mod changes;
+
+use crate::failure;
 use crate::manifest::{self, Change, Manifest, SOURCES, State};
 use anyhow::{Context, Result, ensure};
+use changes::{Changes, Counts};
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -20,13 +24,19 @@ fn command() -> Command {
 }
 
 fn git(args: &[&str]) -> Result<String> {
-    let output = command().args(args).output().context("could not run Git")?;
-    ensure!(
-        output.status.success(),
-        "git {}: {}",
-        args[0],
-        String::from_utf8_lossy(&output.stderr).trim()
-    );
+    let output = command()
+        .args(args)
+        .output()
+        .map_err(|e| failure("git_unavailable", format!("could not run Git: {e}")))?;
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        let code = if args[0] == "rev-parse" {
+            "repository_unavailable"
+        } else {
+            "git_failed"
+        };
+        return Err(failure(code, format!("git {}: {}", args[0], detail.trim())));
+    }
     String::from_utf8(output.stdout).context("Git output contains non-UTF-8 paths or tags")
 }
 
@@ -38,7 +48,20 @@ pub struct Review {
     pub working: Option<String>,
     pub state: State,
     pub boundary: Option<Boundary>,
-    pub files: Option<Vec<String>>,
+    pub file_count: Option<usize>,
+    #[serde(flatten)]
+    listing: Option<Listing>,
+}
+
+#[derive(Serialize)]
+struct Listing {
+    files: Option<Vec<String>>,
+}
+
+impl Review {
+    pub fn files(&self) -> Option<&[String]> {
+        self.listing.as_ref()?.files.as_deref()
+    }
 }
 
 #[derive(Serialize)]
@@ -48,36 +71,55 @@ pub struct Report {
     pub truncated: bool,
     pub manifests: Vec<Review>,
     pub warnings: Vec<String>,
+    change_counts: Counts,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    changes: Option<Changes>,
 }
 
-pub fn inspect(all: bool) -> Result<Report> {
+impl Report {
+    pub fn counts(&self) -> [usize; 4] {
+        let c = &self.change_counts;
+        [c.staged, c.unstaged, c.untracked, c.conflicted]
+    }
+}
+
+pub fn inspect(all: bool, summary: bool) -> Result<Report> {
     let (repo, history) = Checkout::open(all)?;
     let mut blobs = Blobs::open()?;
     let mut manifests = vec![];
     let mut warnings = vec![];
     for path in repo.paths {
-        match review(&path, &repo.head, &history, &mut blobs) {
+        match review(&path, &repo.head, &history, &mut blobs, summary) {
             Ok(review) => manifests.push(review),
             Err(err) if all => warnings.push(format!("{path}: {err:#}")),
-            Err(err) => return Err(err),
+            Err(err) => return Err(failure("invalid_manifest", format!("{err:#}"))),
         }
     }
-    ensure!(
-        !manifests.is_empty(),
-        "no readable version sources: {}",
-        warnings.join(", ")
-    );
-    collect_files(&mut manifests, &repo.untracked)?;
+    if manifests.is_empty() {
+        return Err(failure(
+            "invalid_manifest",
+            format!("no readable version sources: {}", warnings.join(", ")),
+        ));
+    }
+    collect_files(&mut manifests, &repo.changes)?;
     Ok(Report {
         head: repo.head,
         shallow: repo.shallow,
         truncated: history.truncated,
         manifests,
         warnings,
+        change_counts: repo.changes.counts(),
+        changes: (!summary).then_some(repo.changes),
     })
 }
 
-fn review(path: &str, head_id: &str, history: &History, blobs: &mut Blobs) -> Result<Review> {
+fn review(
+    path: &str,
+    head_id: &str,
+    history: &History,
+    blobs: &mut Blobs,
+    summary: bool,
+) -> Result<Review> {
     let working = manifest::working_version(path).with_context(|| format!("reading {path}"))?;
     let head = blobs.read(path, &format!("{}:{path}", head_id))?;
     let index = blobs.read(path, &format!(":{path}"))?.into_version();
@@ -92,7 +134,8 @@ fn review(path: &str, head_id: &str, history: &History, blobs: &mut Blobs) -> Re
         working,
         state,
         boundary,
-        files: None,
+        file_count: None,
+        listing: (!summary).then_some(Listing { files: None }),
     })
 }
 
@@ -100,7 +143,7 @@ struct Checkout {
     head: String,
     shallow: bool,
     paths: BTreeSet<String>,
-    untracked: BTreeSet<String>,
+    changes: Changes,
 }
 
 impl Checkout {
@@ -114,57 +157,42 @@ impl Checkout {
         ])
         .context("run from a Git working tree with at least one commit")?;
         let mut lines = info.lines();
-        ensure!(
-            lines.next() == Some(""),
-            "run from the root of the Git working tree"
-        );
+        if lines.next() != Some("") {
+            return Err(failure(
+                "not_at_root",
+                "run from the root of the Git working tree",
+            ));
+        }
         let shallow = lines.next().context("missing shallow status")? == "true";
         let head = lines.next().context("missing HEAD")?.to_owned();
 
-        let (paths, untracked, log) = std::thread::scope(|scope| -> Result<_> {
+        let (paths, changes, log) = std::thread::scope(|scope| -> Result<_> {
             let refs = scope.spawn(|| History::tags(&head));
-            let (paths, untracked) = Self::list(all, &head)?;
-            Ok((
-                paths,
-                untracked,
-                refs.join().expect("Git log thread failed")?,
-            ))
+            let status = scope.spawn(Changes::read);
+            let tracked = git(&["ls-files", "-z", "--cached", &format!("--with-tree={head}")])?;
+            let changes = status.join().expect("Git status thread failed")?;
+            let paths = Self::list(all, &tracked, &changes)?;
+            Ok((paths, changes, refs.join().expect("Git log thread failed")?))
         })?;
         let repo = Self {
             head,
             shallow,
             paths,
-            untracked,
+            changes,
         };
         let history = History::read(&repo, log)?;
         Ok((repo, history))
     }
 
-    fn list(all: bool, head: &str) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
+    fn list(all: bool, tracked: &str, changes: &Changes) -> Result<BTreeSet<String>> {
         let mut paths = BTreeSet::new();
-        let mut untracked = BTreeSet::new();
-        let listing = git(&[
-            "ls-files",
-            "-z",
-            "-t",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            &format!("--with-tree={head}"),
-        ])?;
-        for entry in listing.split_terminator('\0') {
-            let (flag, path) = entry.split_once(' ').context("invalid ls-files record")?;
-            if flag == "?" {
-                untracked.insert(path.to_owned());
-            }
+        for path in changes.with_untracked(tracked) {
             if (all || !path.contains('/')) && SOURCES.contains(&path.rsplit('/').next().unwrap()) {
-                // --with-tree also marks staged removals as M.
-                if flag == "M" {
-                    ensure!(
-                        git(&["--literal-pathspecs", "ls-files", "-u", "-z", "--", path])?
-                            .is_empty(),
-                        "unresolved conflict in {path}"
-                    );
+                if changes.is_conflicted(path) {
+                    return Err(failure(
+                        "version_conflict",
+                        format!("unresolved conflict in {path}"),
+                    ));
                 }
                 ensure!(
                     !path.contains(['\n', '\r']),
@@ -173,11 +201,13 @@ impl Checkout {
                 paths.insert(path.to_owned());
             }
         }
-        ensure!(
-            !paths.is_empty(),
-            "no supported version source found (try --all for nested packages)"
-        );
-        Ok((paths, untracked))
+        if paths.is_empty() {
+            return Err(failure(
+                "no_manifest",
+                "no supported version source found (try --all for nested packages)",
+            ));
+        }
+        Ok(paths)
     }
 }
 
@@ -186,7 +216,7 @@ fn directory(path: &str) -> &str {
 }
 
 // Limit each comparison to the directories sharing that baseline.
-fn collect_files(manifests: &mut [Review], untracked: &BTreeSet<String>) -> Result<()> {
+fn collect_files(manifests: &mut [Review], changes: &Changes) -> Result<()> {
     let mut groups = HashMap::<String, Vec<&mut Review>>::new();
     for review in manifests {
         if let Some(b) = &review.boundary {
@@ -210,19 +240,18 @@ fn collect_files(manifests: &mut [Review], untracked: &BTreeSet<String>) -> Resu
             args.extend(dirs);
         }
         let diff = git(&args)?;
-        let files: BTreeSet<_> = diff
-            .split_terminator('\0')
-            .chain(untracked.iter().map(String::as_str))
-            .collect();
+        let files: BTreeSet<_> = changes.with_untracked(&diff).collect();
         for m in reviews {
             let prefix = directory(&m.path);
-            m.files = Some(
-                files
-                    .range(prefix..)
-                    .take_while(|p| p.starts_with(prefix))
-                    .map(|&s| s.to_owned())
-                    .collect(),
-            );
+            let matching = files.range(prefix..).take_while(|p| p.starts_with(prefix));
+            m.file_count = Some(if let Some(listing) = &mut m.listing {
+                let paths: Vec<_> = matching.map(|&s| s.to_owned()).collect();
+                let count = paths.len();
+                listing.files = Some(paths);
+                count
+            } else {
+                matching.count()
+            });
         }
     }
     Ok(())
