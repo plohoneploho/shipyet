@@ -1,0 +1,14 @@
+[package]
+name = "release-check"
+version = "0.1.0"
+edition = "2024"
+description = "Local Git and version evidence for release reviews"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyhow = "1"
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }

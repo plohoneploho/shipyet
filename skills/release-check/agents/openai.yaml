@@ -1,0 +1,4 @@
+interface:
+  display_name: "Release Check"
+  short_description: "Review Git changes and decide which version to ship"
+  default_prompt: "Use $release-check to review this repository for a release, check for a prepared version, and explain your recommendation without changing files."
