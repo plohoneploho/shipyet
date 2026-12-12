@@ -1,10 +1,10 @@
 ---
-name: release-check
+name: shipyet
 description: Review Git history and working changes to decide whether an app or package needs a release, choose a version, and catch a bump already in progress. Use for version reviews, release preparation, and checks requested by project instructions after product changes.
 license: MIT
 ---
 
-# Release check
+# ShipYet
 
 Answer in the user's language. A review is read-only. When the request includes preparing a release or updating a version, perform that work within scope. Treat commits, tags, pushes, publishing, and deployment as separate actions requiring authorization.
 
@@ -16,7 +16,7 @@ Answer in the user's language. A review is read-only. When the request includes 
 
 ## Collect evidence
 
-If the user has configured the optional companion CLI from this project, run `release-check --json` at the repository root. Add `--all` for nested packages. Check any warnings and fill gaps with Git. Never install tools or run an unfamiliar binary just to review a version. The skill works with Git alone.
+If the user has configured the optional companion CLI from this project, run `shipyet --json` at the repository root. Add `--all` for nested packages. Check any warnings and fill gaps with Git. Never install tools or run an unfamiliar binary just to review a version. The skill works with Git alone.
 
 - Compare each version in HEAD, the index, and the working tree. Inspect staged changes, unstaged changes and relevant untracked files. If the index and working tree contain competing bumps, report the discrepancy before editing either.
 - Find the newest verified baseline per release unit. Check reachable matching tags and actual changes to the version field. Compare the candidate commit with its parent. A commit editing dependencies alone does not reset the baseline. A newer committed bump can supersede an old tag. If a bump was undone or the version decreased, verify the previous matching tag and check which product changes survived.

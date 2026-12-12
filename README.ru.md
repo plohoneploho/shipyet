@@ -1,8 +1,10 @@
-# Release Check
+# ShipYet
 
-[English](README.md) · [Скилл](skills/release-check/SKILL.md) · [MIT](LICENSE)
+[English](README.md) · [Скилл](skills/shipyet/SKILL.md) · [MIT](LICENSE)
 
-Какой номер поставить после `1.2.3`? Возможно, нужная версия уже подготовлена в рабочей папке.
+**Уже пора выпускать новую версию?**
+
+ShipYet проверяет изменения в Git и версии пакетов. Утилита написана на Rust и работает локально.
 
 Скилл помогает агенту проверить изменения, выбрать версию для каждого пакета и объяснить решение. Необязательная утилита на Rust собирает факты из локального Git.
 
@@ -14,13 +16,19 @@
 
 ## Как установить скилл
 
-Скопируйте папку [skills/release-check](skills/release-check/) целиком в одно из мест ниже. Файл `SKILL.md` должен лежать прямо в указанной папке. Если там уже есть ваша версия, сначала сохраните локальные правки. Откройте новую сессию агента в проекте.
+В каталоге своего проекта запустите [Skills CLI](https://github.com/vercel-labs/skills) и выберите агента.
+
+```sh
+npx skills add plohoneploho/shipyet --skill shipyet
+```
+
+Для ручной установки скопируйте папку [skills/shipyet](skills/shipyet/) целиком в одно из мест ниже. Файл `SKILL.md` должен лежать прямо в указанной папке. Если там уже есть ваша версия, сначала сохраните локальные правки. Откройте новую сессию агента в проекте.
 
 | Агент | Для проекта | Для пользователя | Вызов |
 | --- | --- | --- | --- |
-| [Codex](https://developers.openai.com/codex/skills/) | `.agents/skills/release-check` | `~/.agents/skills/release-check` | `$release-check` |
-| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills/release-check` | `~/.claude/skills/release-check` | `/release-check` |
-| [Cursor](https://cursor.com/docs/skills) | `.cursor/skills/release-check` | `~/.cursor/skills/release-check` | `/release-check` |
+| [Codex](https://developers.openai.com/codex/skills/) | `.agents/skills/shipyet` | `~/.agents/skills/shipyet` | `$shipyet` |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills/shipyet` | `~/.claude/skills/shipyet` | `/shipyet` |
+| [Cursor](https://cursor.com/docs/skills) | `.cursor/skills/shipyet` | `~/.cursor/skills/shipyet` | `/shipyet` |
 
 Для других клиентов используйте их правила поиска [Agent Skills](https://agentskills.io/specification). Одной копии в доступной агенту папке достаточно.
 
@@ -28,18 +36,24 @@
 
 ## Как использовать утилиту на Rust
 
-Для сборки нужны стабильный Rust и Git. Команда сборки выполняется из каталога исходников.
+Если у вас есть стабильный Rust и Git, команду можно установить прямо из репозитория.
+
+```sh
+cargo install --git https://github.com/plohoneploho/shipyet --locked
+```
+
+Для сборки из локальной копии выполните команду в каталоге исходников.
 
 ```sh
 cargo build --release --locked
 ```
 
-Перейдите в корень проверяемого репозитория и запустите `target/release/release-check` по полному пути. На Windows добавьте `.exe`. Можно установить команду в каталог Cargo через `cargo install --path . --locked` из исходников, предварительно проверив, свободно ли имя. Чтобы агент использовал утилиту, сообщите ему путь к установленному файлу.
+Перейдите в корень проверяемого репозитория и запустите `target/release/shipyet` по полному пути. На Windows добавьте `.exe`. Чтобы агент использовал утилиту, сообщите ему путь к установленному файлу.
 
 ```sh
-release-check              # манифесты в корне
-release-check --all        # включая вложенные пакеты
-release-check --all --json # полный список файлов и данные для агента
+shipyet              # манифесты в корне
+shipyet --all        # включая вложенные пакеты
+shipyet --all --json # полный список файлов и данные для агента
 ```
 
 ```text

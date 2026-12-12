@@ -1,0 +1,4 @@
+interface:
+  display_name: "ShipYet"
+  short_description: "Review Git changes and decide which version to ship"
+  default_prompt: "Use $shipyet to check whether this project needs a release and explain which version to use without editing files."

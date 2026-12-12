@@ -5,7 +5,7 @@ use anyhow::{Result, bail};
 use git::{Report, inspect};
 use std::{env, io};
 
-const HELP: &str = "release-check [--all] [--json]
+const HELP: &str = "shipyet [--all] [--json]
 Run in a Git repository root. Inspect local Git data without updating the repository.
   --all       Include nested package.json, Cargo.toml, pyproject.toml and VERSION
   --json      Print machine-readable evidence
@@ -62,7 +62,7 @@ fn main() -> Result<()> {
                 return Ok(());
             }
             "--version" | "-V" => {
-                println!("release-check {}", env!("CARGO_PKG_VERSION"));
+                println!("shipyet {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
             }
             _ => bail!("unknown option {arg}\n{HELP}"),

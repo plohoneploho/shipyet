@@ -1,8 +1,9 @@
 [package]
-name = "release-check"
+name = "shipyet"
 version = "0.1.0"
 edition = "2024"
-description = "Local Git and version evidence for release reviews"
+description = "Review local Git changes and package versions before a release"
+repository = "https://github.com/plohoneploho/shipyet"
 license = "MIT"
 publish = false
 

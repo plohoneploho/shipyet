@@ -7,8 +7,8 @@ import { after, before, test } from 'node:test'
 
 const project = resolve(import.meta.dirname, '..')
 const target = resolve(project, process.env.CARGO_TARGET_DIR || 'target')
-const binary = join(target, 'debug', process.platform === 'win32' ? 'release-check.exe' : 'release-check')
-const scratch = mkdtempSync(join(tmpdir(), 'release-check-cli-'))
+const binary = join(target, 'debug', process.platform === 'win32' ? 'shipyet.exe' : 'shipyet')
+const scratch = mkdtempSync(join(tmpdir(), 'shipyet-cli-'))
 const root = join(scratch, 'demo repos')
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)))
 env.GIT_CEILING_DIRECTORIES = scratch
@@ -43,6 +43,12 @@ function inspect(repo, ...flags) {
   assert.equal(git(repo, 'status', '--porcelain'), status)
   return result.manifests
 }
+
+test('the installed command identifies itself as shipyet outside a Git checkout', () => {
+  const run = flag => execFileSync(binary, [flag], { cwd: scratch, env, encoding: 'utf8' })
+  assert.match(run('--version').trim(), /^shipyet \d+\.\d+\.\d+/)
+  assert.ok(run('--help').startsWith('shipyet [--all] [--json]'))
+})
 
 test('CLI distinguishes the prepared version from the staged API change', () => {
   const [pkg] = inspect('prepared')

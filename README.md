@@ -1,10 +1,12 @@
-# Release Check
+# ShipYet
 
-[По-русски](README.ru.md) · [Skill](skills/release-check/SKILL.md) · [MIT](LICENSE)
+[По-русски](README.ru.md) · [Skill](skills/shipyet/SKILL.md) · [MIT](LICENSE)
 
-Should the next version be `1.2.4`, `1.3.0`, or the one already in your working tree?
+**Are we ready to ship yet?**
 
-Release Check gives a coding agent a process for reviewing what actually changed. It catches prepared releases, checks each package against its own history, and explains the impact on users. The optional Rust CLI collects the Git evidence locally.
+Fast, Git-aware release analysis for developers and AI agents. Built in Rust.
+
+The ShipYet skill helps your agent decide whether to bump a version, keep a prepared release, or skip a release entirely. It reviews each package against its own history and explains the impact on users. The optional CLI collects the Git evidence locally.
 
 ## What a review looks like
 
@@ -14,13 +16,19 @@ The skill can also prepare version files and release notes when asked. A review 
 
 ## Install the skill
 
-Copy the **entire** [skills/release-check](skills/release-check/) directory to one destination below. The destination should contain `SKILL.md` directly. Keep any existing local edits before replacing a previous installation. Start a fresh session in your project.
+From your project, install the skill with the [Skills CLI](https://github.com/vercel-labs/skills) and choose your agent.
+
+```sh
+npx skills add plohoneploho/shipyet --skill shipyet
+```
+
+For manual installation, copy the **entire** [skills/shipyet](skills/shipyet/) directory to one destination below. The destination should contain `SKILL.md` directly. Keep any existing local edits before replacing a previous installation. Start a fresh session in your project.
 
 | Agent | Project directory | Personal directory | Invoke |
 | --- | --- | --- | --- |
-| [Codex](https://developers.openai.com/codex/skills/) | `.agents/skills/release-check` | `~/.agents/skills/release-check` | `$release-check` |
-| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills/release-check` | `~/.claude/skills/release-check` | `/release-check` |
-| [Cursor](https://cursor.com/docs/skills) | `.cursor/skills/release-check` | `~/.cursor/skills/release-check` | `/release-check` |
+| [Codex](https://developers.openai.com/codex/skills/) | `.agents/skills/shipyet` | `~/.agents/skills/shipyet` | `$shipyet` |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills/shipyet` | `~/.claude/skills/shipyet` | `/shipyet` |
+| [Cursor](https://cursor.com/docs/skills) | `.cursor/skills/shipyet` | `~/.cursor/skills/shipyet` | `/shipyet` |
 
 For other clients, follow their [Agent Skills](https://agentskills.io/specification) discovery rules. Avoid duplicate installations in directories the same client scans.
 
@@ -28,18 +36,24 @@ Try “Review the changes since the last version. Which packages need a release?
 
 ## Use the optional Rust CLI
 
-Build from the source directory with stable Rust and Git.
+With stable Rust and Git installed, you can install the command directly from this repository.
+
+```sh
+cargo install --git https://github.com/plohoneploho/shipyet --locked
+```
+
+To build from a local checkout, run this in the source directory.
 
 ```sh
 cargo build --release --locked
 ```
 
-Run `target/release/release-check` (`.exe` on Windows) by its absolute path **from the root of the repository under review**. Alternatively, `cargo install --path . --locked` installs the command in your Cargo bin directory. Check for an existing command of the same name first. Tell your agent which executable you installed if you want it to use the shortcut.
+Run `target/release/shipyet` (`.exe` on Windows) by its absolute path **from the root of the repository under review**. Tell your agent which executable you installed if you want it to use the shortcut.
 
 ```sh
-release-check              # root manifests
-release-check --all        # also scan nested packages
-release-check --all --json # complete paths and machine-readable evidence
+shipyet              # root manifests
+shipyet --all        # also scan nested packages
+shipyet --all --json # complete paths and machine-readable evidence
 ```
 
 ```text

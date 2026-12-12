@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const scratch = mkdtempSync(join(tmpdir(), 'release-check-'))
+const scratch = mkdtempSync(join(tmpdir(), 'shipyet-'))
 const root = join(scratch, 'demo repos')
 const script = fileURLToPath(new URL('../examples/fixtures.mjs', import.meta.url))
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)))
